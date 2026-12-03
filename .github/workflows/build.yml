@@ -1,8 +1,8 @@
 name: Build
 
 # Builds the release binaries on GitHub's runners and uploads them as an
-# artifact, so the laptop installs them with `just install` without needing
-# the GTK/libadwaita toolchain itself.
+# artifact, so the laptop installs them without needing the GTK/libadwaita
+# toolchain. The Ubuntu 26.04 base matches the laptop's runtime ABI.
 
 on:
   push:
@@ -20,17 +20,24 @@ jobs:
   build:
     name: Release binaries
     runs-on: ubuntu-latest
-    container: registry.fedoraproject.org/fedora:44
+    container: ubuntu:26.04
+    env:
+      DEBIAN_FRONTEND: noninteractive
     steps:
       - name: Install the build dependencies
-        run: >
-          dnf install -y --setopt=install_weak_deps=False
-          git-core rust cargo rustfmt clippy just blueprint-compiler
-          gtk4-devel libadwaita-devel glib2-devel
-          desktop-file-utils appstream gettext
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            build-essential pkg-config ca-certificates curl git \
+            libgtk-4-dev libadwaita-1-dev blueprint-compiler \
+            libglib2.0-dev-bin gettext
+      - name: Install the Rust 1.92 toolchain
+        run: |
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain 1.92.0
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Build
-        run: just build
+        run: cargo build --release --workspace
       - name: Collect the binaries
         run: |
           mkdir -p dist
