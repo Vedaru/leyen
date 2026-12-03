@@ -1,0 +1,44 @@
+name: Build
+
+# Builds the release binaries on GitHub's runners and uploads them as an
+# artifact, so the laptop installs them with `just install` without needing
+# the GTK/libadwaita toolchain itself.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Release binaries
+    runs-on: ubuntu-latest
+    container: registry.fedoraproject.org/fedora:44
+    steps:
+      - name: Install the build dependencies
+        run: >
+          dnf install -y --setopt=install_weak_deps=False
+          git-core rust cargo rustfmt clippy just blueprint-compiler
+          gtk4-devel libadwaita-devel glib2-devel
+          desktop-file-utils appstream gettext
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Build
+        run: just build
+      - name: Collect the binaries
+        run: |
+          mkdir -p dist
+          cp target/release/leyen target/release/leyend target/release/leyen-gtk dist/
+          (cd dist && sha256sum leyen leyend leyen-gtk > SHA256SUMS)
+          tar -C dist -czf leyen-linux-x86_64.tar.gz leyen leyend leyen-gtk SHA256SUMS
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: leyen-linux-x86_64
+          path: leyen-linux-x86_64.tar.gz
+          if-no-files-found: error
