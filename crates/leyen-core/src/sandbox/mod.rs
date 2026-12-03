@@ -666,6 +666,28 @@ pub fn sandbox_env(command: &AsyncCommand, host: &HostLayout) -> BTreeMap<String
     env
 }
 
+/// Ensure NVIDIA's UVM device node exists before `/dev` is snapshotted.
+///
+/// `nvidia_uvm` is loaded lazily. On the first launch after a boot, VKD3D-Proton
+/// can trigger the load from inside the sandbox, but `/dev/nvidia-uvm` appears
+/// on the host only after the sandbox has been built. Ask `nvidia-modprobe`
+/// (installed setuid root by NVIDIA) to load the module and create the node
+/// before `HostLayout::detect` scans `/dev`.
+fn ensure_nvidia_uvm_node() {
+    if !Path::new("/dev/nvidiactl").exists() || Path::new("/dev/nvidia-uvm").exists() {
+        return;
+    }
+
+    match std::process::Command::new("nvidia-modprobe")
+        .args(["-u", "-c", "0"])
+        .status()
+    {
+        Ok(status) if status.success() => {}
+        Ok(status) => log::warn!("nvidia-modprobe exited with {status}"),
+        Err(err) => log::warn!("could not run nvidia-modprobe: {err}"),
+    }
+}
+
 /// Wraps `command` in the sandbox and in the transient systemd scope `unit`.
 ///
 /// The order is `systemd-run` → `bwrap` → the program: the scope stays outside
@@ -684,6 +706,7 @@ pub async fn confine_in_scope(
 
     let directories = request.clone();
     let host = tokio::task::spawn_blocking(move || {
+        ensure_nvidia_uvm_node();
         let host = HostLayout::detect(bus::dead_socket()?);
         prepare_directories(&directories, &host)?;
         Ok::<_, String>(host)
